@@ -2,7 +2,6 @@
 """Trusted-main-only signer. Never executes downloaded scripts or checks out PR code."""
 import base64
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -12,7 +11,8 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
+
+import artifacts
 
 MARKER = '<!-- fandroid-preview -->'
 
@@ -25,7 +25,7 @@ class StripCrossHostAuth(urllib.request.HTTPRedirectHandler):
 
 OPENER = urllib.request.build_opener(StripCrossHostAuth())
 
-def request(url, *, data=None, method=None, binary=False):
+def request(url, *, data=None, method=None):
     if not url.startswith(('https://api.github.com/', 'https://uploads.github.com/')):
         raise ValueError('Unsupported GitHub URL')
     headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
@@ -35,21 +35,20 @@ def request(url, *, data=None, method=None, binary=False):
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     with OPENER.open(req, timeout=60) as response:
         body = response.read(210 * 1024 * 1024)
-    return body if binary else (json.loads(body) if body else None)
+    return json.loads(body) if body else None
 
 def api(repo, suffix, **kwargs):
     return request(f'https://api.github.com/repos/{repo}/{suffix}', **kwargs)
 
-def extract_artifact(data, directory):
+def fetch_build(run_id, directory):
+    """The PR build that the run kept, or None when it built nothing. artifacts.py checks each file's digest."""
     expected = {'unsigned-preview.apk', 'bootstrap-debug.apk', 'build.json'}
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        names = archive.namelist()
-        if len(names) != 3 or set(names) != expected: raise ValueError('Unexpected artifact entries')
-        if sum(i.file_size for i in archive.infolist()) > 200 * 1024 * 1024: raise ValueError('Artifact too large')
-        for entry in archive.infolist():
-            if entry.flag_bits & 1 or (entry.external_attr >> 16) & 0o170000 == 0o120000: raise ValueError('Unexpected artifact type')
-            if entry.filename == 'build.json' and entry.file_size > 16384: raise ValueError('Metadata too large')
-            (directory / entry.filename).write_bytes(archive.read(entry))
+    try: files = artifacts.files(run_id, 'android-build')
+    except artifacts.Missing: return None
+    if len(files) != 3 or {f['name'] for f in files} != expected: raise ValueError('Unexpected artifact entries')
+    if sum(f['size'] for f in files) > 200 * 1024 * 1024: raise ValueError('Artifact too large')
+    if next(f['size'] for f in files if f['name'] == 'build.json') > 16384: raise ValueError('Metadata too large')
+    artifacts.download(run_id, 'android-build', directory)
     meta = json.loads((directory / 'build.json').read_text())
     for name in expected - {'build.json'}:
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != meta['sha256'][name]: raise ValueError('Artifact digest mismatch')
@@ -84,15 +83,11 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo): raise ValueError('Invalid repository')
     run_id = int(os.environ['SOURCE_RUN_ID'])
     run = api(repo, f'actions/runs/{run_id}')
-    artifacts = api(repo, f'actions/runs/{run_id}/artifacts')['artifacts']
-    matching = [a for a in artifacts if a['name'] == 'android-build' and not a['expired']]
-    if not matching:
-        print('No APK artifact (documentation-only or expired build); nothing to publish.'); return
-    if len(matching) != 1: raise ValueError('Ambiguous build artifact')
     with tempfile.TemporaryDirectory(prefix='fandroid-publish-') as temporary:
         temp = Path(temporary)
-        data = request(matching[0]['archive_download_url'], binary=True)
-        meta = extract_artifact(data, temp)
+        meta = fetch_build(run_id, temp)
+        if meta is None:
+            print('No APK artifact (documentation-only or expired build); nothing to publish.'); return
         pr_number = int(meta['pr'])
         pr = api(repo, f'pulls/{pr_number}')
         validate_source(run, meta, pr, repo)

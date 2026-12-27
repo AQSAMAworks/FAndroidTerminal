@@ -20,6 +20,7 @@ jobs:
     permissions:
       actions: read
       contents: write
+      id-token: write # Reads what the PR's run kept in scripts/artifacts.py's store.
       pull-requests: write
     steps:
       # Trusted code only: never check out the PR revision in this workflow.

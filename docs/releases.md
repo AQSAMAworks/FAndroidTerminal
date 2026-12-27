@@ -16,21 +16,22 @@ required for an in-place Android update. CI debug keys are not a persistent sign
 
 After bootstrap is merged, a separate workflow_run publisher executes only trusted-main code.
 It accepts same-repository successful current-PR runs, validates run/PR/head identity, checks
-fixed archive entries and digests, inspects the package ID/version, and signs without Gradle
-or executing anything from the PR artifact. Cross-host artifact redirects strip GitHub auth.
+the fixed file list and digests, inspects the package ID/version, and signs without Gradle
+or executing anything from the PR artifact. Cross-host redirects strip GitHub auth.
 The preview environment owns the Preview key; Production keys are not visible to PR builds.
-Forks get build artifacts but are not automatically signed with the maintainer key.
+Forks have no token for the artifact store: their PRs are checked, but keep no APK and are not signed.
 
 A preview-pr-N pre-release and a single bot PR comment link to the current signed APK. Stale
 head builds are rejected, and same-head older run numbers cannot downgrade the published APK.
 Closing/merging the PR removes only its generated preview release/tag through a
 trusted-default-branch pull_request_target cleanup workflow that checks out no code. No recursive release
-workflow is triggered by these tags. Preview artifacts expire after 2 days.
+workflow is triggered by these tags. Builds are kept on Cloudflare by
+`scripts/artifacts.py` (the other side is `tools/artifact-store` in sheaf), linked from each run, and expire after a day.
 
 ## Bootstrap limitation
 
 workflow_run publisher code must exist on main. The bootstrap PR therefore provides the Dev
-APK as an Actions artifact. Stable Preview signing/direct links begin after that PR is merged
+APK as a link on the run. Stable Preview signing/direct links begin after that PR is merged
 and the preview environment secrets are configured. Missing secrets are reported as pending
 setup; they do not silently produce a different Preview signature.
 
