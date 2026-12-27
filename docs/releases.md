@@ -23,8 +23,8 @@ Forks have no token for the artifact store: their PRs are checked, but keep no A
 
 A preview-pr-N pre-release and a single bot PR comment link to the current signed APK. Stale
 head builds are rejected, and same-head older run numbers cannot downgrade the published APK.
-Closing/merging the PR removes only its generated preview release/tag through a
-trusted-default-branch pull_request_target cleanup workflow that checks out no code. No recursive release
+Once the PR is closed or merged, preview-cleanup.yml removes only its generated preview
+release/tag: on the next push to main, or overnight. It runs from main and checks out no code. No recursive release
 workflow is triggered by these tags. Builds are kept on Cloudflare by
 `scripts/artifacts.py` (the other side is `tools/artifact-store` in sheaf), linked from each run, and expire after a day.
 

@@ -1,24 +1,35 @@
-name: Clean up closed PR preview
+name: Clean up closed PR previews
+# Runs from main alone and sweeps, instead of waiting for a PR to close: GitHub no longer starts pull_request_target
+# in public repositories, and this needs no exception from that.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
 concurrency:
-  group: preview-${{ github.event.pull_request.head.ref }}
+  group: preview-cleanup
   cancel-in-progress: false
 permissions:
   contents: write
+  pull-requests: read
 jobs:
   cleanup:
-    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Delete only this PR's preview release and tag
+      - name: Delete the preview release and tag of every PR that is no longer open
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          tag="preview-pr-$PR_NUMBER"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release delete "$tag" --cleanup-tag --yes
-          fi
+          set -o pipefail
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.prerelease) | .tag_name | capture("^preview-pr-(?<n>[0-9]+)$") | .n' > previews
+          while read -r number; do
+            state="$(gh api "repos/$GH_REPO/pulls/$number" --jq .state)"
+            echo "#$number is $state"
+            if [ "$state" = closed ]; then
+              gh release delete "preview-pr-$number" --cleanup-tag --yes
+            fi
+          done < previews
