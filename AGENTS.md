@@ -45,6 +45,8 @@ Ship complete, real behavior across UI, state, persistence and runtime. For a br
 
 ## Skills and design guidance
 
+Skills live in `.agents/skills/`, and `.claude/skills/` links to them for Claude Code. They are shared between the owner's repos, so keep what is specific to this one in `docs/design/craft.md`. This repo is public: never add `app-craft/references/taste.md` or notes about private apps. `full-send` and `catch-up` can merge, close or force-push: run them only when asked.
+
 Native Compose conventions, this app's design system and the product requirements win over generic web styles, CSS measurements and example stacks from any skill. `ui-hillclimb` is for a requested large redesign; its platform notes include an Android section. Check official documentation when a library or API may have changed.
 
 ## Keep implementation lean
