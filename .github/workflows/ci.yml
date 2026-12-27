@@ -12,6 +12,7 @@ on:
         default: false
 permissions:
   contents: read
+  id-token: write # Shows scripts/artifacts.py's store which run this is.
 concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -88,21 +89,13 @@ jobs:
         run: ./gradlew :core:runtime:testDebugUnitTest :app:lintDebug :app:assemblePreview :app:assembleDebug --console=plain
       - name: Package APKs and source metadata
         run: rm -rf dist && python3 scripts/package_build.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: android-build
-          path: dist/
-          if-no-files-found: error
-          retention-days: 2
-      - name: Upload diagnostic reports
+      - name: Keep the build for a day
+        run: python3 -B scripts/artifacts.py put android-build dist
+      - name: Keep diagnostic reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: android-reports
-          path: |
-            **/build/reports/
-            **/build/test-results/
-          retention-days: 7
+        run: >-
+          python3 -B scripts/artifacts.py put android-reports --zip android-reports.zip --hours 72 --optional
+          '**/build/reports/' '**/build/test-results/'
       # The last step before the action that mounted the disk saves it.
       - name: Let go of the disk
         if: ${{ always() && steps.disk.outcome == 'success' }}
@@ -148,11 +141,10 @@ jobs:
             mkdir -p build/device-screenshots
             adb pull /sdcard/Download/FAndroidTerminal-terminal-tabs.png build/device-screenshots/
             adb pull /sdcard/Download/FAndroidTerminal-session-information.png build/device-screenshots/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Keep device reports and screenshots
         if: always()
-        with:
-          name: android-device-reports
-          path: |
-            **/build/reports/androidTests/
-            build/device-screenshots/
-          retention-days: 7
+        env:
+          HOURS: ${{ job.status == 'failure' && 72 || 24 }}
+        run: >-
+          python3 -B scripts/artifacts.py put android-device-reports --zip android-device-reports.zip --hours "$HOURS" --optional
+          '**/build/reports/androidTests/' build/device-screenshots/
